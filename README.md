@@ -1,0 +1,2 @@
+# -Cassandra-Based-Scalable-E-Commerce-Product-Catalog-Inventory-System
+The Cassandra-Based Scalable E-Commerce Product Catalog &amp; Inventory System is a distributed, scalable database-driven application designed to manage product information, inventory levels, and stock availability for modern e-commerce platforms. The primary objective of this project is to develop a reliable system capable of handling large volumes 
