@@ -6,6 +6,7 @@ partitioning (Murmur3Partitioner), replication (RF=3), and inventory metrics.
 
 import hashlib
 from pathlib import Path
+
 import pandas as pd
 import numpy as np
 
@@ -32,21 +33,6 @@ def assign_primary_node(token: int) -> str:
     """Map a 64-bit token onto one of the 6 ring nodes."""
     idx = abs(token) % len(CASSANDRA_NODES)
     return CASSANDRA_NODES[idx]["node"]
-
-
-def check_live_cassandra(host: str = "127.0.0.1", port: int = 9042) -> tuple[bool, str]:
-    """Check if a live local Apache Cassandra node is reachable."""
-    try:
-        from cassandra.cluster import Cluster  # type: ignore
-
-        cluster = Cluster([host], port=port, connect_timeout=1.5)
-        session = cluster.connect()
-        row = session.execute("SELECT release_version FROM system.local").one()
-        version = row.release_version if row else "Unknown"
-        cluster.shutdown()
-        return True, f"Connected to Apache Cassandra {version} ({host}:{port})"
-    except Exception as exc:
-        return False, f"Simulation Mode (no live node at {host}:{port}: {type(exc).__name__})"
 
 
 def load_catalog_data() -> pd.DataFrame:

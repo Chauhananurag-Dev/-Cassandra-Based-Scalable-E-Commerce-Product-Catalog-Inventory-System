@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "app.py": {
+      "includeFiles": "{static/**,templates/**,schema.cql,Tableau BlinkIT Grocery Project U16955293080 (4).xlsx}",
+      "maxDuration": 60
+    }
+  }
+}

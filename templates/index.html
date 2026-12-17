@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f8f9fc">
+    <title>CatalogScale · Cassandra E-Commerce Inventory</title>
+    <link rel="stylesheet" href="/static/dashboard.css">
+  </head>
+  <body>
+    <main class="page">
+      <header class="header-bar">
+        <div>
+          <div class="brand-title">🗄️ CatalogScale</div>
+          <div class="brand-sub">Cassandra-Based Scalable E-Commerce Product Catalog &amp; Inventory System</div>
+        </div>
+        <div id="connection-status" class="status-pill status-pending" role="status">Checking database…</div>
+      </header>
+
+      <div id="connection-message" class="connection-message" hidden></div>
+
+      <nav class="tabs" aria-label="Dashboard sections">
+        <button class="tab active" data-tab="overview">Overview</button>
+        <button class="tab" data-tab="analytics">Catalog Analytics</button>
+        <button class="tab" data-tab="explorer">Inventory Explorer</button>
+        <button class="tab" data-tab="performance">Cluster Performance</button>
+        <button class="tab" data-tab="pipeline">Cassandra Pipeline</button>
+        <button class="tab" data-tab="reports">Reports &amp; CQL</button>
+      </nav>
+
+      <section id="overview" class="tab-panel">
+        <h1>Distributed catalog overview</h1>
+        <p id="catalog-caption" class="muted">Loading catalog…</p>
+        <label class="field-label" for="outlet-select">Inspect Outlet / Warehouse Partition</label>
+        <select id="outlet-select"><option value="All Outlets">All Outlets</option></select>
+        <div class="chart-grid overview-charts">
+          <article class="chart-card dark-chart">
+            <div class="chart-title">Inventory units by outlet node</div>
+            <div id="outlet-chart"></div>
+          </article>
+          <article class="chart-card">
+            <div id="stock-chart-title" class="chart-title">Inventory health mix</div>
+            <div id="stock-chart" class="donut-wrap"></div>
+          </article>
+        </div>
+        <div id="kpi-row" class="kpi-grid"></div>
+        <h2>Top high-value SKUs</h2>
+        <div id="top-skus"></div>
+      </section>
+
+      <section id="analytics" class="tab-panel" hidden>
+        <h1>Catalog &amp; revenue analytics</h1>
+        <div class="chart-grid">
+          <article class="chart-card">
+            <div class="chart-title">Total sales by product category (partition key)</div>
+            <div id="category-chart"></div>
+          </article>
+          <article class="chart-card">
+            <div class="chart-title">Sales distribution by outlet tier &amp; type</div>
+            <div id="tier-chart"></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="explorer" class="tab-panel" hidden>
+        <h1>Search distributed inventory</h1>
+        <div class="filters">
+          <label>Search Item ID<input id="search-input" placeholder="e.g. FDA15"></label>
+          <label>Category<select id="category-filter"><option>All</option></select></label>
+          <label>Outlet<select id="outlet-filter"><option>All</option></select></label>
+          <label>Stock Status<select id="status-filter"><option>All</option><option>In Stock</option><option>Low Stock</option><option>Critical</option></select></label>
+        </div>
+        <div class="table-toolbar">
+          <span id="filter-caption" class="muted"></span>
+          <button id="export-filtered" class="button secondary">↓ Export filtered CSV</button>
+        </div>
+        <div id="inventory-table"></div>
+        <div class="pager">
+          <button id="prev-page" class="button secondary" type="button">Previous</button>
+          <span id="page-caption" class="muted"></span>
+          <button id="next-page" class="button secondary" type="button">Next</button>
+        </div>
+
+        <details class="admin-panel">
+          <summary>Manage Astra inventory (authorized writes only)</summary>
+          <p class="muted">Enter the separate catalog write token configured on the server. Never enter your Astra application token here. This value stays in this page's memory only.</p>
+          <label class="admin-token">Catalog write token<input id="write-token" type="password" autocomplete="off"></label>
+          <div class="admin-grid">
+            <form id="create-form" class="admin-form">
+              <h2>Add inventory record</h2>
+              <label>Item ID<input name="Item_Identifier" required maxlength="80"></label>
+              <label>Category<input name="Item_Type" required maxlength="120"></label>
+              <label>Outlet ID<input name="Outlet_Identifier" required maxlength="40"></label>
+              <label>MRP<input name="Item_MRP" type="number" min="0" step="0.01" required></label>
+              <label>Stock quantity<input name="Stock_Quantity" type="number" min="0" step="1" required></label>
+              <label>Item outlet sales<input name="Item_Outlet_Sales" type="number" min="0" step="0.01" value="0"></label>
+              <button class="button primary" type="submit">Create record</button>
+            </form>
+            <form id="update-form" class="admin-form">
+              <h2>Update stock</h2>
+              <label>Record<select id="edit-record" required></select></label>
+              <label>New quantity<input name="Stock_Quantity" type="number" min="0" step="1" required></label>
+              <button class="button primary" type="submit">Update record</button>
+              <button id="delete-record" class="button danger" type="button">Delete selected record</button>
+            </form>
+          </div>
+          <div id="admin-result" role="status"></div>
+        </details>
+      </section>
+
+      <section id="performance" class="tab-panel" hidden>
+        <h1>Cassandra cluster performance &amp; partitioning</h1>
+        <div class="simulation-note"><strong>Illustrative demo metrics only.</strong> Astra Data API does not expose these Cassandra node, replication, P99 latency, or availability figures to this dashboard.</div>
+        <div class="metric-grid">
+          <article class="metric-card"><span>Replication Factor</span><strong>RF = 3</strong><small>Illustrative NetworkTopologyStrategy</small></article>
+          <article class="metric-card"><span>Read Consistency</span><strong>QUORUM</strong><small>Illustrative only; not configured through Data API</small></article>
+          <article class="metric-card"><span>P99 Read Latency</span><strong>3.8 ms</strong><small>Demo benchmark, not measured</small></article>
+          <article class="metric-card"><span>Cluster Availability</span><strong>99.99%</strong><small>Demo value, not measured</small></article>
+        </div>
+        <div class="chart-grid">
+          <article class="chart-card"><div class="chart-title">Simulated Murmur3 token distribution</div><div id="node-chart"></div></article>
+          <article class="chart-card"><div class="chart-title">Illustrative query model comparison</div><div id="comparison-table"></div></article>
+        </div>
+        <p class="info-note">V2 partition examples are explanatory only. The Astra collection integration does not execute the CQL tables or consistency settings in the reference schema.</p>
+      </section>
+
+      <section id="pipeline" class="tab-panel" hidden>
+        <h1>Distributed Cassandra read/write pipeline</h1>
+        <div class="simulation-note"><strong>Simulation / explanation only.</strong> These steps do not describe live Astra infrastructure or telemetry.</div>
+        <div id="pipeline-steps"></div>
+        <h2>Illustrative cluster topology (not live)</h2>
+        <div id="node-table"></div>
+      </section>
+
+      <section id="reports" class="tab-panel" hidden>
+        <h1>CQL Schema &amp; Exportable Reports</h1>
+        <p class="info-note">The CQL file is retained as a project reference. It is not applied to Astra DB; this application uses the Astra Data API document collection.</p>
+        <pre id="schema-content" class="code-block">Loading schema…</pre>
+        <button id="export-full" class="button secondary">↓ Download Full Enriched Catalog CSV</button>
+      </section>
+      <footer>Catalog data is loaded from the active mode shown above. The Astra application token remains server-side.</footer>
+    </main>
+    <script defer src="/static/dashboard.js"></script>
+  </body>
+</html>
