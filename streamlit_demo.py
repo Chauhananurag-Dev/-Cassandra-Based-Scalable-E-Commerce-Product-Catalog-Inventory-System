@@ -323,7 +323,7 @@ with tab_perf:
     st.subheader("Cassandra cluster performance & partitioning")
     st.warning(
         "Illustrative demo metrics only. These values are not measured from a live "
-        "Cassandra or Astra DB cluster."
+        "Apache Cassandra cluster."
     )
     p1, p2, p3, p4 = st.columns(4)
     p1.metric("Replication Factor", "RF = 3", "NetworkTopologyStrategy")
@@ -370,7 +370,7 @@ with tab_perf:
 with tab_pipeline:
     st.subheader("Distributed Cassandra read/write pipeline")
     st.warning(
-        "Simulation only. This pipeline describes the demo model, not live Astra DB "
+        "Simulation only. This pipeline describes the demo model, not live Cassandra "
         "infrastructure or telemetry."
     )
     steps = [

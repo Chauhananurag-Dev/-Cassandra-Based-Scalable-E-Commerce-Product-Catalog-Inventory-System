@@ -14,7 +14,7 @@ load_dotenv(ROOT / ".env.local", override=False)
 
 app = FastAPI(
     title="CatalogScale",
-    description="Astra DB-backed product catalog and inventory dashboard.",
+    description="Product catalog and inventory dashboard using direct Apache Cassandra CQL.",
     version="1.0.0",
 )
 app.include_router(router)

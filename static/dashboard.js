@@ -1,4 +1,7 @@
-const state = { records: [], filtered: [], status: "DISCONNECTED", canWrite: false, page: 1, pageSize: 250 };
+const state = {
+  records: [], filtered: [], status: "DISCONNECTED", canWrite: false,
+  authenticated: false, username: "", csrfToken: "", page: 1, pageSize: 250,
+};
 const byId = (id) => document.getElementById(id);
 const sourceColumns = [
   "Item_Identifier", "Item_Type", "Outlet_Identifier", "Item_MRP",
@@ -36,6 +39,13 @@ async function requestJson(url, options = {}) {
   const response = await fetch(url, { cache: "no-store", ...options });
   let payload = {};
   try { payload = await response.json(); } catch { /* Response may be empty. */ }
+  if (response.status === 401 && url !== "/api/auth/login") {
+    state.authenticated = false;
+    state.username = "";
+    state.csrfToken = "";
+    renderAuthState();
+    applyStatus(state.status);
+  }
   if (!response.ok) throw new Error(payload.detail || `Request failed (${response.status}).`);
   return payload;
 }
@@ -50,7 +60,7 @@ function applyStatus(status, message = "") {
   }`;
   const banner = byId("connection-message");
   const demoNotice = status === "SIMULATION MODE"
-    ? "No live Astra data is being shown. Stock levels, partition tokens, nodes, and performance figures are illustrative."
+    ? "No live Cassandra data is being shown. Stock levels, partition tokens, nodes, and performance figures are illustrative."
     : "";
   const content = [message, demoNotice].filter(Boolean).join(" ");
   banner.hidden = !content;
@@ -59,9 +69,16 @@ function applyStatus(status, message = "") {
     status === "CONNECTED" ? "connected" :
     status === "SIMULATION MODE" ? "simulation" : "disconnected"
   }`;
-  document.querySelectorAll(".admin-form button, #delete-record").forEach((button) => {
-    button.disabled = status !== "CONNECTED" || !state.canWrite;
+  document.querySelectorAll(".admin-form button, .admin-form input, .admin-form select, #delete-record").forEach((control) => {
+    control.disabled = status !== "CONNECTED" || !state.canWrite || !state.authenticated;
   });
+}
+
+function renderAuthState() {
+  byId("login-form").hidden = state.authenticated;
+  byId("admin-signed-in").hidden = !state.authenticated;
+  byId("admin-actions").hidden = !state.authenticated;
+  byId("admin-user").textContent = state.username;
 }
 
 function tableHtml(columns, rows) {
@@ -149,7 +166,7 @@ function renderOverview() {
     `<article class="kpi-card"><div class="kpi-label">${label}</div><div class="kpi-value">${value}</div><div class="kpi-sub">${sub}</div></article>`
   ).join("");
   byId("catalog-caption").textContent =
-    `Astra collection inventory_catalog · ${format(state.records.length)} SKU-Outlet records · ${format(new Set(state.records.map((row) => row.Item_Identifier)).size)} unique SKUs · ${format(new Set(state.records.map((row) => row.Outlet_Identifier)).size)} outlet nodes`;
+    `Cassandra CQL inventory · ${format(state.records.length)} SKU-Outlet records · ${format(new Set(state.records.map((row) => row.Item_Identifier)).size)} unique SKUs · ${format(new Set(state.records.map((row) => row.Outlet_Identifier)).size)} outlet partitions`;
   const top = selected.slice().sort((a, b) => number(b.Item_Outlet_Sales) - number(a.Item_Outlet_Sales)).slice(0, 8);
   byId("top-skus").innerHTML = tableHtml([
     "Item_Identifier", "Item_Type", "Outlet_Identifier", "Item_MRP",
@@ -232,13 +249,13 @@ function renderPerformance() {
 
 function renderPipeline() {
   const steps = [
-    "Dataset ingestion · workbook/demo or Astra catalog records",
-    "Coordinator node · Astra managed service (not exposed by this app)",
+    "Dataset ingestion · workbook demo or Apache Cassandra catalog records",
+    "Coordinator node · Apache Cassandra server",
     "Murmur3Partitioner · token example is computed locally for demonstration",
     "Token ring · node/replica placement is illustrative only",
-    "Write path · not observable through the Data API",
-    "Compaction · not observable through the Data API",
-    "Consistency · not configurable through this collection integration",
+    "Write path · records are written with CQL INSERT/UPDATE statements",
+    "Compaction · managed by the Cassandra cluster and not observable through this app",
+    "Consistency · configured by the Cassandra server/driver; per-query telemetry is not exposed here",
     "CatalogScale · dashboard renders the records returned by its active data mode",
   ];
   byId("pipeline-steps").innerHTML = steps.map((step, index) =>
@@ -259,6 +276,19 @@ function renderAll() {
 
 async function loadDashboard() {
   try {
+    const session = await requestJson("/api/auth/session");
+    state.authenticated = session.authenticated === true;
+    state.username = state.authenticated ? session.username : "";
+    state.csrfToken = state.authenticated ? session.csrf_token : "";
+    renderAuthState();
+  } catch {
+    state.authenticated = false;
+    state.username = "";
+    state.csrfToken = "";
+    renderAuthState();
+  }
+
+  try {
     const health = await requestJson("/api/health");
     const catalog = await requestJson("/api/catalog");
     state.records = Array.isArray(catalog.records) ? catalog.records : [];
@@ -268,7 +298,7 @@ async function loadDashboard() {
     const unavailableWrites = ["create", "update", "delete"]
       .filter((operation) => !health.operations?.[operation]);
     const healthWarning = health.status !== "CONNECTED"
-      ? `Astra connection check: ${health.message || "write capability was not confirmed."}`
+      ? `Cassandra connection check: ${health.message || "write capability was not confirmed."}`
       : unavailableWrites.length
         ? `Connected for catalog reads; these database operations are unavailable: ${unavailableWrites.join(", ")}.`
         : "";
@@ -280,7 +310,7 @@ async function loadDashboard() {
       if (demoCount) {
         byId("connection-message").hidden = false;
         byId("connection-message").className = "connection-message connected";
-        byId("connection-message").textContent = `CONNECTED to Astra DB db_anurag. ${format(demoCount)} seeded rows are workbook-derived demo data; their stock quantities and partition metrics are not live cluster telemetry.`;
+        byId("connection-message").textContent = `CONNECTED to Apache Cassandra over native CQL. ${format(demoCount)} seeded rows are workbook-derived demo data; their stock quantities and partition metrics are not live cluster telemetry.`;
       }
     }
   } catch (error) {
@@ -306,9 +336,8 @@ function downloadCsv(rows, filename) {
 }
 
 function adminHeaders() {
-  const token = byId("write-token").value.trim();
-  if (!token) throw new Error("Enter the catalog write token configured on the server.");
-  return { "Content-Type": "application/json", "X-Catalog-Write-Token": token };
+  if (!state.csrfToken) throw new Error("Sign in again before changing inventory.");
+  return { "Content-Type": "application/json", "X-CSRF-Token": state.csrfToken };
 }
 
 function showAdminMessage(message, isError = false) {
@@ -337,10 +366,50 @@ byId("next-page").addEventListener("click", () => {
   renderInventoryPage();
 });
 
+byId("login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const formElement = event.currentTarget;
+  const form = Object.fromEntries(new FormData(formElement).entries());
+  try {
+    const session = await requestJson("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(form),
+    });
+    state.authenticated = true;
+    state.username = session.username;
+    state.csrfToken = session.csrf_token;
+    formElement.reset();
+    renderAuthState();
+    applyStatus(state.status);
+    showAdminMessage("Signed in. Inventory changes require an active Cassandra connection.");
+  } catch (error) {
+    showAdminMessage(error.message, true);
+  }
+});
+
+byId("logout-button").addEventListener("click", async () => {
+  try {
+    await requestJson("/api/auth/logout", {
+      method: "POST",
+      headers: { "X-CSRF-Token": state.csrfToken },
+    });
+    state.authenticated = false;
+    state.username = "";
+    state.csrfToken = "";
+    renderAuthState();
+    applyStatus(state.status);
+    showAdminMessage("You have signed out.");
+  } catch (error) {
+    showAdminMessage(error.message, true);
+  }
+});
+
 byId("create-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const formElement = event.currentTarget;
   try {
-    const form = Object.fromEntries(new FormData(event.currentTarget).entries());
+    const form = Object.fromEntries(new FormData(formElement).entries());
     const payload = {
       ...form,
       Item_MRP: Number(form.Item_MRP),
@@ -348,8 +417,8 @@ byId("create-form").addEventListener("submit", async (event) => {
       Item_Outlet_Sales: Number(form.Item_Outlet_Sales || 0),
     };
     await requestJson("/api/catalog", { method: "POST", headers: adminHeaders(), body: JSON.stringify(payload) });
-    event.currentTarget.reset();
-    showAdminMessage("Record created in Astra DB.");
+    formElement.reset();
+    showAdminMessage("Record created in Cassandra.");
     await loadDashboard();
   } catch (error) {
     showAdminMessage(error.message, true);
@@ -364,7 +433,7 @@ byId("update-form").addEventListener("submit", async (event) => {
     await requestJson(`/api/catalog/${encodeURIComponent(recordId)}`, {
       method: "PATCH", headers: adminHeaders(), body: JSON.stringify({ Stock_Quantity: quantity }),
     });
-    showAdminMessage("Record updated in Astra DB.");
+    showAdminMessage("Record updated in Cassandra.");
     await loadDashboard();
   } catch (error) {
     showAdminMessage(error.message, true);
@@ -373,12 +442,12 @@ byId("update-form").addEventListener("submit", async (event) => {
 
 byId("delete-record").addEventListener("click", async () => {
   const recordId = byId("edit-record").value;
-  if (!recordId || !window.confirm("Delete this record from Astra DB? This action cannot be undone.")) return;
+  if (!recordId || !window.confirm("Delete this record from Cassandra? This action cannot be undone.")) return;
   try {
     await requestJson(`/api/catalog/${encodeURIComponent(recordId)}`, {
       method: "DELETE", headers: adminHeaders(),
     });
-    showAdminMessage("Record deleted from Astra DB.");
+    showAdminMessage("Record deleted from Cassandra.");
     await loadDashboard();
   } catch (error) {
     showAdminMessage(error.message, true);

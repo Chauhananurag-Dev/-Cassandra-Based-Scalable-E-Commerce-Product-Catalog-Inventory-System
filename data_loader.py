@@ -4,7 +4,6 @@ Loads the BlinkIT Grocery Catalog dataset and models distributed Cassandra
 partitioning (Murmur3Partitioner), replication (RF=3), and inventory metrics.
 """
 
-import hashlib
 from pathlib import Path
 
 import pandas as pd
@@ -23,15 +22,62 @@ CASSANDRA_NODES = [
 
 
 def murmur3_sim_token(key: str) -> int:
-    """Deterministic 64-bit signed token simulating Cassandra Murmur3Partitioner."""
-    digest = hashlib.md5(key.encode("utf-8")).digest()
-    val = int.from_bytes(digest[:8], byteorder="big", signed=True)
-    return val
+    """Return Cassandra's signed Murmur3Partitioner token for a UTF-8 key."""
+    data = key.encode("utf-8")
+    mask = (1 << 64) - 1
+
+    def rotl(value: int, bits: int) -> int:
+        return ((value << bits) | (value >> (64 - bits))) & mask
+
+    def fmix(value: int) -> int:
+        value ^= value >> 33
+        value = (value * 0xFF51AFD7ED558CCD) & mask
+        value ^= value >> 33
+        value = (value * 0xC4CEB9FE1A85EC53) & mask
+        value ^= value >> 33
+        return value
+
+    h1 = h2 = 0
+    c1, c2 = 0x87C37B91114253D5, 0x4CF5AD432745937F
+    block_end = len(data) - len(data) % 16
+    for offset in range(0, block_end, 16):
+        k1 = int.from_bytes(data[offset : offset + 8], "little")
+        k2 = int.from_bytes(data[offset + 8 : offset + 16], "little")
+        k1 = (rotl((k1 * c1) & mask, 31) * c2) & mask
+        h1 ^= k1
+        h1 = (rotl(h1, 27) + h2) & mask
+        h1 = (h1 * 5 + 0x52DCE729) & mask
+        k2 = (rotl((k2 * c2) & mask, 33) * c1) & mask
+        h2 ^= k2
+        h2 = (rotl(h2, 31) + h1) & mask
+        h2 = (h2 * 5 + 0x38495AB5) & mask
+
+    tail = data[block_end:]
+    k1 = k2 = 0
+    if len(tail) > 8:
+        k2 = int.from_bytes(tail[8:], "little")
+        k2 = (rotl((k2 * c2) & mask, 33) * c1) & mask
+        h2 ^= k2
+    if tail:
+        k1 = int.from_bytes(tail[:8], "little")
+        k1 = (rotl((k1 * c1) & mask, 31) * c2) & mask
+        h1 ^= k1
+
+    length = len(data)
+    h1 ^= length
+    h2 ^= length
+    h1 = (h1 + h2) & mask
+    h2 = (h2 + h1) & mask
+    h1 = fmix(h1)
+    h2 = fmix(h2)
+    h1 = (h1 + h2) & mask
+    return h1 if h1 < (1 << 63) else h1 - (1 << 64)
 
 
 def assign_primary_node(token: int) -> str:
-    """Map a 64-bit token onto one of the 6 ring nodes."""
-    idx = abs(token) % len(CASSANDRA_NODES)
+    """Map a token to an evenly spaced illustrative segment of a signed ring."""
+    ring_offset = token + (1 << 63)
+    idx = min(ring_offset * len(CASSANDRA_NODES) // (1 << 64), len(CASSANDRA_NODES) - 1)
     return CASSANDRA_NODES[idx]["node"]
 
 

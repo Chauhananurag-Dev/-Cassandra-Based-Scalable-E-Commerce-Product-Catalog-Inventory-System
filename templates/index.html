@@ -82,10 +82,20 @@
         </div>
 
         <details class="admin-panel">
-          <summary>Manage Astra inventory (authorized writes only)</summary>
-          <p class="muted">Enter the separate catalog write token configured on the server. Never enter your Astra application token here. This value stays in this page's memory only.</p>
-          <label class="admin-token">Catalog write token<input id="write-token" type="password" autocomplete="off"></label>
-          <div class="admin-grid">
+          <summary>Manage inventory</summary>
+          <div class="auth-panel">
+            <p class="muted">Sign in with the administrator account configured in your server environment. Catalog changes are available only when Cassandra is connected.</p>
+            <form id="login-form" class="login-form">
+              <label>Admin username<input name="username" required maxlength="80" autocomplete="username"></label>
+              <label>Admin password<input name="password" type="password" required maxlength="256" autocomplete="current-password"></label>
+              <button class="button primary" type="submit">Sign in</button>
+            </form>
+            <div id="admin-signed-in" class="signed-in" hidden>
+              <span>Signed in as <strong id="admin-user"></strong></span>
+              <button id="logout-button" class="button secondary" type="button">Sign out</button>
+            </div>
+          </div>
+          <div id="admin-actions" class="admin-grid" hidden>
             <form id="create-form" class="admin-form">
               <h2>Add inventory record</h2>
               <label>Item ID<input name="Item_Identifier" required maxlength="80"></label>
@@ -110,10 +120,10 @@
 
       <section id="performance" class="tab-panel" hidden>
         <h1>Cassandra cluster performance &amp; partitioning</h1>
-        <div class="simulation-note"><strong>Illustrative demo metrics only.</strong> Astra Data API does not expose these Cassandra node, replication, P99 latency, or availability figures to this dashboard.</div>
+        <div class="simulation-note"><strong>Illustrative demo metrics only.</strong> This dashboard does not collect Cassandra node, replication, P99 latency, or availability telemetry.</div>
         <div class="metric-grid">
           <article class="metric-card"><span>Replication Factor</span><strong>RF = 3</strong><small>Illustrative NetworkTopologyStrategy</small></article>
-          <article class="metric-card"><span>Read Consistency</span><strong>QUORUM</strong><small>Illustrative only; not configured through Data API</small></article>
+          <article class="metric-card"><span>Read Consistency</span><strong>QUORUM</strong><small>Illustrative only; not measured or set by this app</small></article>
           <article class="metric-card"><span>P99 Read Latency</span><strong>3.8 ms</strong><small>Demo benchmark, not measured</small></article>
           <article class="metric-card"><span>Cluster Availability</span><strong>99.99%</strong><small>Demo value, not measured</small></article>
         </div>
@@ -121,12 +131,12 @@
           <article class="chart-card"><div class="chart-title">Simulated Murmur3 token distribution</div><div id="node-chart"></div></article>
           <article class="chart-card"><div class="chart-title">Illustrative query model comparison</div><div id="comparison-table"></div></article>
         </div>
-        <p class="info-note">V2 partition examples are explanatory only. The Astra collection integration does not execute the CQL tables or consistency settings in the reference schema.</p>
+        <p class="info-note">The catalog and inventory records are stored with CQL. Partition and query examples on this panel are illustrative; performance and consistency figures are not measured.</p>
       </section>
 
       <section id="pipeline" class="tab-panel" hidden>
         <h1>Distributed Cassandra read/write pipeline</h1>
-        <div class="simulation-note"><strong>Simulation / explanation only.</strong> These steps do not describe live Astra infrastructure or telemetry.</div>
+        <div class="simulation-note"><strong>Architecture explanation only.</strong> CQL catalog records still come from the active data mode above; internal Cassandra routing and node telemetry are not exposed by this app.</div>
         <div id="pipeline-steps"></div>
         <h2>Illustrative cluster topology (not live)</h2>
         <div id="node-table"></div>
@@ -134,11 +144,11 @@
 
       <section id="reports" class="tab-panel" hidden>
         <h1>CQL Schema &amp; Exportable Reports</h1>
-        <p class="info-note">The CQL file is retained as a project reference. It is not applied to Astra DB; this application uses the Astra Data API document collection.</p>
+        <p class="info-note">This CQL schema creates the tables used by the dashboard. Create the keyspace in Apache Cassandra first, then set the same name in CASSANDRA_KEYSPACE.</p>
         <pre id="schema-content" class="code-block">Loading schema…</pre>
         <button id="export-full" class="button secondary">↓ Download Full Enriched Catalog CSV</button>
       </section>
-      <footer>Catalog data is loaded from the active mode shown above. The Astra application token remains server-side.</footer>
+      <footer>Catalog data is loaded from the active mode shown above. Database credentials remain server-side.</footer>
     </main>
     <script defer src="/static/dashboard.js"></script>
   </body>

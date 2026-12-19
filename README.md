@@ -1,148 +1,155 @@
 # CatalogScale
 
-CatalogScale is a six-tab product catalog and inventory dashboard. The original
-Streamlit presentation has been moved to a Vercel-compatible FastAPI application
-that serves the dashboard and its API from the same origin.
+CatalogScale is a FastAPI product catalog and inventory dashboard that connects
+directly to an **Apache Cassandra** cluster through the Cassandra Python driver
+and native CQL on port `9042`. It does not use a hosted database adapter.
 
-## Architecture and data behavior
+Before Cassandra is available, set `ALLOW_SIMULATION=true` to preview
+workbook-derived demo records. Demo records are read-only and are not persisted.
+Once the configured Cassandra keyspace and tables are reachable, the admin UI
+can create, update, and delete catalog records.
 
-- **Production UI and backend:** Python FastAPI (`app.py`) with HTML, CSS, and
-  JavaScript under `templates/` and `static/`.
-- **Database:** Astra DB Serverless Data API through the official `astrapy`
-  client. The endpoint identifies the Astra database; the app verifies that its
-  reported database name is `db_anurag`.
-- **Data model:** one document per SKU/outlet in the `inventory_catalog`
-  collection in Astra's `default_keyspace`. Documents retain the workbook field
-  names and use a composite `_id` (`Item_Identifier::Outlet_Identifier`).
-- **Original schema:** `schema.cql` remains available for reference only. The
-  app does not execute CQL, create the CQL keyspace/tables, or apply their
-  replication or consistency settings.
-- **Legacy local demo:** `streamlit_demo.py` retains the old Streamlit screen.
-  It is explicitly marked as simulation-only; it is not the production app.
+## What is included
 
-### Real data and simulation
+- `inventory_by_outlet` stores one row per SKU/outlet, partitioned by outlet.
+- `catalog_outlets` tracks outlet partitions so the dashboard can query records
+  without a Cassandra table scan.
+- Workbook imports are marked `Data_Source=workbook_demo`; manually-created
+  records are marked `Data_Source=manual`.
+- The admin panel uses a server-configured admin account with PBKDF2-SHA256
+  password verification, signed eight-hour HttpOnly sessions, and CSRF tokens.
+- The dashboard's node, replication, latency, and availability panels are
+  illustrative; they are not live cluster telemetry.
+- This is an admin inventory dashboard, not customer accounts, shopping carts,
+  checkout, or payment processing.
 
-When both Astra variables are configured, the API attempts Astra first. Catalog
-reads use `inventory_catalog`; the app never silently substitutes workbook
-data after an Astra failure. Set `ALLOW_SIMULATION=true` explicitly to allow a
-workbook-derived fallback. The UI then displays **SIMULATION MODE** and labels
-the stock, token-ring, topology, latency, throughput, and availability values
-as illustrative rather than live cluster telemetry.
+## Preview without Cassandra
 
-The Excel source contains sales/catalog values, not actual warehouse stock.
-`Stock_Quantity`, `Stock_Status`, token assignments, and node assignments are
-derived demo values. The one-time import script marks those documents with
-`Data_Source=workbook_demo` so that the UI keeps this distinction visible.
-
-To initialize or top up the collection, configure Astra credentials locally in
-`.env.local`, then run:
+1. Copy the environment template:
 
 ```powershell
-python scripts/seed_astra.py
+Copy-Item .env.example .env.local
 ```
 
-The importer creates `inventory_catalog` if needed and inserts only rows whose
-composite IDs are missing. It does not update or delete existing documents.
-Existing non-workbook documents are preserved. Do not run the importer if you
-do not want workbook-derived demo records added to your database.
-
-## Astra API and security
-
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `ASTRA_DB_API_ENDPOINT` | For live DB mode | HTTPS API endpoint copied from the `db_anurag` database details |
-| `ASTRA_DB_APPLICATION_TOKEN` | For live DB mode | Astra application token; server-side only |
-| `CATALOG_WRITE_TOKEN` | For create/update/delete | Separate long random admin token; never use the Astra token here |
-| `ALLOW_SIMULATION` | No | Explicit simulation opt-in; defaults to `false` |
-
-Copy `.env.example` to `.env.local` for local work and replace placeholders
-locally. `.env.local`, `.env`, and `.env.*` are Git-ignored. Never put Astra
-credentials in HTML, JavaScript, or browser storage.
-
-The `GET /api/health` endpoint reports connectivity, authentication, collection
-readiness, and create/read/update/delete capability. It tests CRUD with a
-unique temporary probe document and removes that probe; it does not modify
-catalog records. CRUD routes require `X-Catalog-Write-Token` matching
-`CATALOG_WRITE_TOKEN`. They are disabled if that server-side setting is absent.
-
-## Run locally
-
-Install the Vercel-compatible application dependencies and start FastAPI:
+2. Install dependencies and generate an admin password hash:
 
 ```powershell
 python -m pip install -r requirements.txt
+python scripts/create_admin_hash.py
+```
+
+Paste the printed `ADMIN_PASSWORD_HASH` into `.env.local`; set `ADMIN_USERNAME`
+and a random `SESSION_SECRET` of at least 32 bytes. Generate a secret with:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+The template enables `ALLOW_SIMULATION=true` so the dashboard can show the
+clearly-labeled workbook preview before Cassandra is running. Sign in to view
+the admin panel; writes remain disabled until a Cassandra connection and all
+CRUD probes succeed.
+
+## Connect Apache Cassandra
+
+Install and start Apache Cassandra on this computer, then verify its native
+transport is listening on port `9042`. For a local single-node development
+database, connect with:
+
+```powershell
+cqlsh 127.0.0.1 9042
+```
+
+Create the keyspace in the CQL shell. `SimpleStrategy` is suitable only for a
+local single-node development setup; use `NetworkTopologyStrategy` for a
+multi-datacenter deployment.
+
+```sql
+CREATE KEYSPACE IF NOT EXISTS default_keyspace
+WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1};
+```
+
+Copy `.env.example` to `.env.local` if you have not already. The default local
+connection settings are:
+
+```dotenv
+CASSANDRA_CONTACT_POINTS=127.0.0.1
+CASSANDRA_PORT=9042
+CASSANDRA_KEYSPACE=default_keyspace
+CASSANDRA_USERNAME=
+CASSANDRA_PASSWORD=
+CASSANDRA_SSL=false
+CASSANDRA_CA_CERT_PATH=
+ALLOW_SIMULATION=false
+```
+
+If authentication is enabled in Cassandra, set both `CASSANDRA_USERNAME` and
+`CASSANDRA_PASSWORD`. For remote Cassandra connections, enable TLS with
+`CASSANDRA_SSL=true` and optionally provide a CA certificate path. Never expose
+database credentials in browser code or commit them to GitHub.
+
+With the keyspace created and `.env.local` configured, initialize tables and
+import the workbook:
+
+```powershell
+python scripts/init_schema.py
+python scripts/seed_cassandra.py
+```
+
+The seed script inserts missing SKU/outlet records and leaves existing rows
+unchanged. It marks imported stock values as demo data.
+
+## Run locally
+
+```powershell
 python -m uvicorn app:app --reload
 ```
 
-Open `http://127.0.0.1:8000`. For the demo data path, set
-`ALLOW_SIMULATION=true` in `.env.local`. If Astra credentials are present and
-valid, Astra takes precedence.
+Open `http://127.0.0.1:8000`. The presentation-only Streamlit demo is separate;
+install `requirements-streamlit.txt` and run `streamlit_demo.py` if needed.
 
-To run the retained Streamlit demo instead:
+## Environment variables
 
-```powershell
-python -m pip install -r requirements-streamlit.txt
-python -m streamlit run streamlit_demo.py
-```
+| Variable | Purpose |
+| --- | --- |
+| `CASSANDRA_CONTACT_POINTS` | Comma-separated Cassandra hostnames/IPs; defaults to `127.0.0.1` |
+| `CASSANDRA_PORT` | Native CQL port; defaults to `9042` |
+| `CASSANDRA_KEYSPACE` | Keyspace to connect to; defaults to `default_keyspace` |
+| `CASSANDRA_USERNAME` | Optional Cassandra username; set together with password |
+| `CASSANDRA_PASSWORD` | Optional Cassandra password; set together with username |
+| `CASSANDRA_SSL` | Enable TLS for Cassandra connections |
+| `CASSANDRA_CA_CERT_PATH` | Optional CA certificate file when TLS is enabled |
+| `ALLOW_SIMULATION` | Explicitly allow workbook fallback; defaults to false |
+| `ADMIN_USERNAME` | Server-side administrator username |
+| `ADMIN_PASSWORD_HASH` | PBKDF2-SHA256 hash generated by `scripts/create_admin_hash.py` |
+| `SESSION_SECRET` | Random session-signing key; at least 32 bytes |
+| `COOKIE_SECURE` | Optional local override; Vercel automatically uses Secure cookies |
 
-That legacy screen is always a demo and does not connect to Astra.
+Admin sessions expire after eight hours. There is no public sign-up or password
+reset flow in this single-admin starter.
 
-## Vercel setup
+## Vercel deployment
 
-Vercel detects the FastAPI application from `app.py` and `requirements.txt`.
-`vercel.json` includes the dashboard assets, schema, and workbook required by the
-Python Function. No separate frontend build command, output directory, API
-rewrite, or localhost URL is required.
+The FastAPI app can be deployed to Vercel, but a Vercel function cannot connect
+to `127.0.0.1` on your personal computer. For live catalog data, configure
+`CASSANDRA_CONTACT_POINTS` to a Cassandra cluster reachable from the deployed
+function, and configure its port, keyspace, authentication, and TLS settings in
+Vercel's server-side environment variables. Protect the native CQL port with
+network controls and authentication; do not expose an unauthenticated cluster
+to the public internet.
 
-Configure the Vercel project:
-
-- **Root Directory:** repository root (`./`)
-- **Framework/runtime:** Python / FastAPI (auto-detected)
-- **Build Command:** leave at the detected/default setting
-- **Output Directory:** leave unset
-- **Environment Variables:** add the four names in the table above for the
-  Production environment. Set `ALLOW_SIMULATION=false` in production.
-- **Python version:** `3.14`, selected by `.python-version`
-
-The application token and write token must be configured as server-side Vercel
-environment variables. Redeploy after changing them. Do not add a custom
-`ASTRA_DB_NAME`; the endpoint is verified against the expected Astra name
-`db_anurag`.
+If Cassandra is not hosted yet, deploy a read-only preview with
+`ALLOW_SIMULATION=true` and leave the Cassandra defaults in place. Change the
+environment variables and set `ALLOW_SIMULATION=false` after a reachable
+Apache Cassandra cluster is ready. Redeploy after environment changes.
 
 ## API routes
 
-- `GET /api/health` — live connection/authentication and CRUD probe, or explicit
-  simulation/disconnected status.
-- `GET /api/catalog` — reads live Astra documents or explicitly enabled demo
-  records.
-- `POST /api/catalog` — create a record.
-- `PATCH /api/catalog/{record_id}` — update supported inventory/price fields.
+- `GET /api/health` — Cassandra connectivity and a temporary CRUD probe.
+- `GET /api/auth/session` — current admin session status.
+- `POST /api/auth/login` and `POST /api/auth/logout` — admin session lifecycle.
+- `GET /api/catalog` — records from Cassandra or explicit simulation mode.
+- `POST /api/catalog` — create a record (admin session and CSRF token required).
+- `PATCH /api/catalog/{record_id}` — update supported inventory fields.
 - `DELETE /api/catalog/{record_id}` — delete a record.
-- `GET /api/schema` — returns the reference CQL file.
-
-## Validation and limitations
-
-Run local checks with:
-
-```powershell
-python -m unittest discover -s tests -v
-python -m compileall -q app.py astra_store.py inventory_api.py data_loader.py scripts tests
-```
-
-The Data API supports document CRUD used by this app. This integration does not
-provide arbitrary CQL, multi-table CQL transactions, CQL consistency levels,
-replication configuration, node-level topology, or live Cassandra performance
-telemetry. Those concepts remain explanatory demo content in the dashboard.
-
-## Push to GitHub
-
-After reviewing the diff, commit and push it to the branch connected to Vercel:
-
-```powershell
-git add .
-git commit -m "Connect CatalogScale to Astra DB and prepare Vercel"
-git push origin <branch-name>
-```
-
-Pushing does not deploy unless the repository is connected to Vercel's Git
-integration. No deployment is triggered by these local code changes.
+- `GET /api/schema` — returns the CQL table definitions.
